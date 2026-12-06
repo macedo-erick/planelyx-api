@@ -3,6 +3,7 @@ package com.planelyx.api.web;
 import com.planelyx.api.domain.enums.TransactionKind;
 import com.planelyx.api.domain.enums.TransactionScope;
 import com.planelyx.api.dto.PageResponse;
+import com.planelyx.api.dto.TransactionBatchRequest;
 import com.planelyx.api.dto.TransactionRequest;
 import com.planelyx.api.dto.TransactionResponse;
 import com.planelyx.api.dto.TransactionSummaryResponse;
@@ -12,6 +13,7 @@ import com.planelyx.api.security.CurrentUser;
 import com.planelyx.api.service.TransactionService;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -86,6 +88,17 @@ public class TransactionController {
     public ResponseEntity<TransactionResponse> create(@Valid @RequestBody TransactionRequest request) {
         TransactionResponse response =
                 TransactionMapper.toResponse(transactionService.create(request, currentUser.ownerId()));
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /** Several at once, all or nothing — see {@link TransactionService#createAll}. */
+    @PostMapping("/batch")
+    public ResponseEntity<List<TransactionResponse>> createBatch(@Valid @RequestBody TransactionBatchRequest request) {
+        List<TransactionResponse> response =
+                transactionService.createAll(request.transactions(), currentUser.ownerId()).stream()
+                        .map(TransactionMapper::toResponse)
+                        .toList();
 
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }

@@ -227,6 +227,19 @@ public class TransactionService {
     }
 
     /**
+     * Files every request in order, all or nothing.
+     *
+     * The class is {@link Transactional}, so one bad row — a system category, a card from another
+     * owner — rolls back the whole batch. Half a day's spending on the books is worse than none: the
+     * user would have to work out which rows made it before trying again.
+     */
+    public List<Transaction> createAll(List<TransactionRequest> requests, UUID ownerId) {
+        log.debug("Creating {} transactions in a batch owner={}", requests.size(), ownerId);
+
+        return requests.stream().map(request -> create(request, ownerId)).toList();
+    }
+
+    /**
      * The same write without the system-category guard, for the corrections the app posts on its
      * own behalf — {@link BalanceAdjustmentService} routes through here so an adjustment still gets
      * the ordinary validation, invoice rules and paid flag while legitimately wearing the
