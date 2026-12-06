@@ -2,6 +2,7 @@ package com.planelyx.api.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.planelyx.api.AbstractIntegrationTest;
@@ -353,6 +354,72 @@ class TransactionServiceIntegrationTest extends AbstractIntegrationTest {
 
         assertEquals(LocalDate.of(2026, 8, 3), filed.getTransactionDate());
         assertEquals(LocalDate.of(2026, 8, 3), filed.getPurchaseDate());
+    }
+
+    /** A day's spending filed at once lands as separate rows, each with its own amount. */
+    @Test
+    void createsEveryRowOfABatch() {
+        Fixture fixture = base();
+
+        List<Transaction> created = transactionService.createAll(
+                List.of(
+                        debit(fixture, "12.50", "Coffee"),
+                        debit(fixture, "48.90", "Lunch"),
+                        debit(fixture, "7.00", "Parking")),
+                fixture.ownerId());
+
+        assertEquals(3, created.size());
+        assertEquals(3, totalFor(fixture));
+        assertEquals(
+                List.of("Coffee", "Lunch", "Parking"),
+                created.stream().map(Transaction::getDescription).toList());
+    }
+
+    /** One bad row rolls back the rest, so a retry never files the good ones twice. */
+    @Test
+    void writesNothingWhenOneRowOfTheBatchIsRejected() {
+        Fixture fixture = base();
+        UUID reserved =
+                adjustmentCategory(fixture.ownerId(), CategoryType.EXPENSE).getId();
+
+        List<TransactionRequest> batch = List.of(
+                debit(fixture, "12.50", "Coffee"),
+                new TransactionRequest(
+                        TransactionKind.ACCOUNT_DEBIT,
+                        fixture.account().getId(),
+                        null,
+                        reserved,
+                        new BigDecimal("5.00"),
+                        LocalDate.of(2026, 8, 3),
+                        "Sneaky adjustment"));
+
+        assertThrows(IllegalArgumentException.class, () -> transactionService.createAll(batch, fixture.ownerId()));
+        assertEquals(0, totalFor(fixture));
+    }
+
+    private static TransactionRequest debit(Fixture fixture, String amount, String description) {
+        return new TransactionRequest(
+                TransactionKind.ACCOUNT_DEBIT,
+                fixture.account().getId(),
+                null,
+                fixture.category().getId(),
+                new BigDecimal(amount),
+                LocalDate.of(2026, 8, 3),
+                description);
+    }
+
+    private long totalFor(Fixture fixture) {
+        return transactionService
+                .findAll(
+                        fixture.ownerId(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        PageRequest.of(0, 50, TransactionService.NEWEST_FIRST))
+                .getTotalElements();
     }
 
     private record Fixture(UUID ownerId, BankAccount account, Category category) {}
